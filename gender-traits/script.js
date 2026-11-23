@@ -65,6 +65,21 @@ const COLUMN_3 = [
   },
 ];
 
+const COLUMN_META = {
+  1: {
+    title: "第一欄 · Column 1",
+    note: "虛擬列（Dummy series），同樣需要作答",
+  },
+  2: {
+    title: "第二欄 · Column 2",
+    note: "計分會合計此欄分數",
+  },
+  3: {
+    title: "第三欄 · Column 3",
+    note: "計分會合計此欄分數，再以第二欄減去此欄",
+  },
+};
+
 const TRAITS = [
   ...COLUMN_1.map((trait) => ({ ...trait, column: 1 })),
   ...COLUMN_2.map((trait) => ({ ...trait, column: 2 })),
@@ -86,72 +101,90 @@ const axisCaptionEl = document.getElementById("axis-caption");
 const toastEl = document.getElementById("toast");
 const resetBtn = document.getElementById("reset-btn");
 
-function scoreOptions(traitId) {
-  const options = Array.from({ length: 7 }, (_, i) => {
+function createQuestionCard(trait, displayNumber, delayIndex) {
+  const card = document.createElement("section");
+  card.className = "question-card";
+  card.style.animationDelay = `${Math.min(delayIndex * 0.02, 0.3)}s`;
+  card.dataset.traitId = trait.id;
+  card.dataset.column = String(trait.column);
+
+  const choices = Array.from({ length: 7 }, (_, i) => {
     const value = i + 1;
-    return `<option value="${value}">${value}</option>`;
-  }).join("");
-
-  return `
-    <select
-      class="score-select"
-      name="${traitId}"
-      id="score-${traitId}"
-      required
-      aria-label="1 到 7 分"
-    >
-      <option value="" selected disabled>—</option>
-      ${options}
-    </select>
-  `;
-}
-
-function traitCell(trait, column) {
-  return `
-    <div class="trait-cell" data-trait-id="${trait.id}" data-column="${column}">
-      <span class="col-tag" aria-hidden="true">第${column}欄</span>
-      <label class="trait-label" for="score-${trait.id}">
-        <span class="en">${trait.en}</span>
-        <span class="zh">${trait.zh}</span>
-      </label>
-      ${scoreOptions(trait.id)}
-    </div>
-  `;
-}
-
-function renderQuestions() {
-  const rows = COLUMN_1.map((col1Trait, index) => {
-    const col2Trait = COLUMN_2[index];
-    const col3Trait = COLUMN_3[index];
     return `
-      <div class="traits-row" style="animation-delay: ${Math.min(index * 0.03, 0.3)}s">
-        ${traitCell(col1Trait, 1)}
-        ${traitCell(col2Trait, 2)}
-        ${traitCell(col3Trait, 3)}
-      </div>
+      <label>
+        <input type="radio" name="${trait.id}" value="${value}" required />
+        <span class="choice">${value}</span>
+      </label>
     `;
   }).join("");
 
-  questionsEl.innerHTML = `
-    <section class="traits-sheet" aria-label="三欄特質問卷">
-      <div class="traits-head" aria-hidden="true">
-        <div class="traits-head-cell">第一欄</div>
-        <div class="traits-head-cell">第二欄</div>
-        <div class="traits-head-cell">第三欄</div>
-      </div>
-      <div class="traits-body">
-        ${rows}
-      </div>
-    </section>
+  card.innerHTML = `
+    <div class="question-top">
+      <span class="q-num">${String(displayNumber).padStart(2, "0")}</span>
+      <h3 class="q-title">
+        <span class="en">${trait.en}</span>
+        <span class="zh">${trait.zh}</span>
+      </h3>
+    </div>
+    <div class="likert" role="radiogroup" aria-label="${trait.en} ${trait.zh}">
+      ${choices}
+    </div>
+    <div class="likert-legend" aria-hidden="true">
+      <span>1 從不</span>
+      <span>7 絕對</span>
+    </div>
   `;
+
+  return card;
+}
+
+function renderQuestions() {
+  const fragment = document.createDocumentFragment();
+  let displayNumber = 0;
+  let delayIndex = 0;
+
+  [
+    [1, COLUMN_1],
+    [2, COLUMN_2],
+    [3, COLUMN_3],
+  ].forEach(([column, traits]) => {
+    const meta = COLUMN_META[column];
+    const section = document.createElement("section");
+    section.className = "column-section";
+    section.dataset.column = String(column);
+
+    const heading = document.createElement("header");
+    heading.className = "column-heading";
+    heading.innerHTML = `
+      <h2>${meta.title}</h2>
+      <p>${meta.note}</p>
+    `;
+    section.appendChild(heading);
+
+    const list = document.createElement("div");
+    list.className = "column-questions";
+
+    traits.forEach((trait) => {
+      displayNumber += 1;
+      list.appendChild(
+        createQuestionCard({ ...trait, column }, displayNumber, delayIndex)
+      );
+      delayIndex += 1;
+    });
+
+    section.appendChild(list);
+    fragment.appendChild(section);
+  });
+
+  questionsEl.appendChild(fragment);
 }
 
 function getAnswers() {
   const answers = new Map();
   TRAITS.forEach((trait) => {
-    const field = formEl.querySelector(`select[name="${trait.id}"]`);
-    if (field && field.value) {
-      answers.set(trait.id, Number(field.value));
+    const selected = formEl.querySelector(`input[name="${trait.id}"]:checked`);
+    if (selected) {
+      answers.set(trait.id, Number(selected.value));
     }
   });
   return answers;
@@ -166,9 +199,9 @@ function updateProgress(answers) {
   progressBarEl.setAttribute("aria-valuenow", String(count));
 
   TRAITS.forEach((trait) => {
-    const cell = questionsEl.querySelector(`[data-trait-id="${trait.id}"]`);
-    if (cell) {
-      cell.classList.toggle("is-answered", answers.has(trait.id));
+    const card = questionsEl.querySelector(`[data-trait-id="${trait.id}"]`);
+    if (card) {
+      card.classList.toggle("is-answered", answers.has(trait.id));
     }
   });
 }
@@ -177,17 +210,13 @@ function updateScores(answers) {
   let col1 = 0;
   let col2 = 0;
   let col3 = 0;
-  let col1Answered = 0;
   let col2Answered = 0;
   let col3Answered = 0;
 
   TRAITS.forEach((trait) => {
     if (!answers.has(trait.id)) return;
     const value = answers.get(trait.id);
-    if (trait.column === 1) {
-      col1 += value;
-      col1Answered += 1;
-    }
+    if (trait.column === 1) col1 += value;
     if (trait.column === 2) {
       col2 += value;
       col2Answered += 1;
@@ -215,19 +244,14 @@ function updateScores(answers) {
     axisMarkerEl.style.left = `${percent}%`;
     axisMarkerEl.classList.add("is-active");
 
-    if (complete) {
-      axisCaptionEl.textContent = `你的結果分數為 ${result > 0 ? "+" : ""}${result}，已標示在量表上`;
-    } else {
-      axisCaptionEl.textContent = `目前分數為 ${result > 0 ? "+" : ""}${result}（尚有未作答題目）`;
-    }
+    axisCaptionEl.textContent = complete
+      ? `你的結果分數為 ${result > 0 ? "+" : ""}${result}，已標示在量表上`
+      : `目前分數為 ${result > 0 ? "+" : ""}${result}（尚有未作答題目）`;
   } else {
     finalScoreEl.textContent = "—";
     axisMarkerEl.style.left = "50%";
     axisMarkerEl.classList.remove("is-active");
-    axisCaptionEl.textContent =
-      col1Answered || col2Answered || col3Answered
-        ? "完成第二欄與第三欄後會顯示最終結果位置"
-        : "完成全部題目後會顯示結果位置";
+    axisCaptionEl.textContent = "完成全部題目後會顯示結果位置";
   }
 }
 
@@ -262,11 +286,10 @@ formEl.addEventListener("submit", (event) => {
 
   if (answers.size < TRAITS.length) {
     const firstUnanswered = TRAITS.find((trait) => !answers.has(trait.id));
-    const cell = questionsEl.querySelector(
+    const card = questionsEl.querySelector(
       `[data-trait-id="${firstUnanswered.id}"]`
     );
-    cell?.scrollIntoView({ behavior: "smooth", block: "center" });
-    cell?.querySelector("select")?.focus();
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
     showToast(`尚有 ${TRAITS.length - answers.size} 題未作答`);
     return;
   }
